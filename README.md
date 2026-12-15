@@ -62,3 +62,37 @@ Passing GO awards 200€ and now logs the transaction by player name. After the 
 
 ## Mobile pass (Dec 2026)
 Responsive fixes for 360x800, 375x812, 390x844, 412x915 and 768x1024 simulated touch viewports. Modal headers and footer actions stay visible; only modal details scroll. Purchase has compact summary and a Show More control, with Buy and Auction always in a fixed footer. UI changes do not upgrade the simplified online/local gameplay rules.
+
+
+## Android voice setting (December 2026)
+Android browsers: voice is permanently disabled, hidden from the Settings panel, and voice test plays sound effects only. Windows/laptop retains voice. Game FX settings are accessed from a Settings button below History. No Python is required to run the delivered application.
+
+## Laptop board auto-follow
+During animated movement, the page scrolls smoothly when the active square would otherwise be outside the laptop viewport (85 px top and 100 px bottom safety margins). This does not change the board, token movement speed, game logic, or Android settings. On narrow mobile screens (<700 px), automatic page following is disabled to avoid unwanted jumps.
+
+## Online multiplayer turn-cycle fix
+The server now increments a turnId each time the active player changes. Online clients use that identifier to announce every new turn, including when play returns to the first player after a full round. Old turn/doubles modals and dismiss flags are cleared on a new turn. This fixes the first player becoming unable to roll again after player two finishes. Redeploy the updated server.js and index.html together on Render; existing rooms will reset on deployment.
+
+## Jail and declined purchase (December 2026)
+Go To Jail teleports the token directly to square 10, without stepping through intervening spaces. An unsuccessful jail doubles attempt displays «Μένεις ακόμα στη φυλακή». Purchase offers include «Δεν αγοράζω · Συνέχεια», which skips the purchase and automatically advances the turn without spending money; this is a development-mode house rule rather than a classic Monopoly auction. Auction remains available separately.
+
+## Deterministic dice faces
+The 3D dice tumble is retained, but the settled visible face is now constructed directly from each actual die value (1–6) received from the server or local roll. This prevents GPU rotation from displaying the wrong face. Doubles and movement rules are unchanged.
+
+## Doubles modal: static previous roll
+When doubles occur, a modal displays the previous actual values (for example 3 + 3) as stationary dice, with a single “Διπλές · Ρίξε ξανά” action. The previous dice do not tumble again. Clicking the action requests exactly one fresh roll; no dice rules or server randomness are changed.
+
+## House rule: Free Parking jackpot
+Taxes and negative Chance/Community Chest card payments are collected in a shared central parking pot. Landing on Free Parking (space 20) awards the entire pot to that player and resets it to zero. Rent, property purchases, jail bail, and payments to other players do not enter this pot. This is a MelinoPoli house rule, not official Monopoly. The pot is server-authoritative online and displayed at the board center.
+
+## Property card rents and buildings
+City rents now use the exact DEED_RENTS schedule displayed on the property card: base rent, double base for an unmortgaged complete color group without houses, 1–4 houses, and one hotel (building level 5). Players can build through the owned property title modal after owning the complete group, subject to even building, cash, and 32-house/12-hotel supply limits. Railways and utilities retain their separate rent rules. No rent is charged on mortgaged property. Online server is authoritative.
+
+## Euro coin parking pot animation
+Whenever taxes or negative cards deposit money into the Free Parking pot, a gold euro coin flies from the paying player to the board center. On collection, the coin flies from the center to the player. The total pot is prominently displayed beside a euro coin illustration and animates when updated. Only server/local game logic changes money; the animation does not change balances.
+
+## Doubles control cleanup
+No separate doubles/reroll button is displayed in the sidebar. The only action that rolls again is “🎲 Διπλές · Ρίξε ξανά” inside the doubles modal. If the modal is dismissed to inspect the board, the neutral “Άνοιγμα παραθύρου” control reopens it without rolling.
+
+## Negative card payments / parking pot fix
+Fixed the Local engine: negative Chance and Community Chest cards and tax squares now call localParkingPay, not localPay, so their payments increase the central Free Parking pot. The Online server continues to use addToParking for negative cards and sends parkingPot/parkingEvent to all players. Positive cards do not increase the pot.
