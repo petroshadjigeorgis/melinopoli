@@ -240,7 +240,7 @@ const who=i=>tokenForPlayer(state.players[i])+' '+state.players[i].name;
 const mine=()=>state.self===state.turn;
 function hold(prev){presentationBusy=true;presentationPlayerIndex=null;presentationSnapshot={players:prev.players.map(p=>({cash:p.cash,pos:p.pos})),parkingPot:prev.parkingPot||0,logLength:(prev.log||[]).length}}
 function release(){cardTransit=null;finishArrivalPresentation()}
-function step(icon,title,text,label,extra){queue.push(Object.assign({icon,title,text,buttons:[{label}]},extra))}
+function step(icon,title,text,label,extra){queue.push(Object.assign({icon,title,text,buttons:[{label}],auto:online&&mover!==state.self},extra))}
 function msg(icon,title,text){notes.push(icon+' '+title+': '+text)}
 function walk(player,from,to,steps){return async()=>{movementBusy=true;presentationPlayerIndex=player;$('board').classList.add('movement-active');render();
   try{await fxWalk(from,to,player,steps)}finally{movementBusy=false;presentationPlayerIndex=null;$('board').classList.remove('movement-active');cardTransit={player,landing:to};render()}}}
@@ -396,6 +396,9 @@ function open(step){
   if(step.deed!==undefined){const g=(state.groups||sampleGroups)[step.deed];el.style.setProperty('--accent',g!==undefined?palette[g]:'#8fb3c4')}else el.style.removeProperty('--accent');
   [...$('modalActions').children].forEach((el,n)=>el.disabled=!!step.buttons[n].off);
   funFX(step);
+  if(step.auto){const go=()=>{if(current!==step)return;const btn=$('modalActions').children[0];
+      if(btn&&$('modalTitle').textContent===step.title)btn.click();else setTimeout(go,1500)};
+    setTimeout(go,step.dice?2200:4500)}
   fxSpeak(step.deed!==undefined?step.title:step.title+'. '+step.text);
 }
 function next(){
@@ -403,7 +406,7 @@ function next(){
   if(queue.length)return open(queue.shift());
   if(presentationBusy)release();
   let q=snap&&ask();
-  if(!q&&notes.length)q={icon:'📋',title:'Τι έγινε',text:'',buttons:[{label:'Εντάξει'}]};
+  if(!q&&notes.length)q={icon:'📋',title:'Τι έγινε',auto:online,text:'',buttons:[{label:'Εντάξει'}]};
   if(q){q.notes=notes;notes=[];open(q)}
 }
 function sync(){
