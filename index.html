@@ -218,7 +218,7 @@ if(isAndroid){const voice=document.getElementById('fxVoice');if(voice){voice.dis
 </script><script id="melino-modal-flow">
 /* Modal flow: one queue, one message per modal, next one only after a button press. */
 (function(){
-let snap=null,queue=[],current=null,busy=false,localGame=null,notes=[];
+let snap=null,queue=[],current=null,busy=false,localGame=null,notes=[],idx=0,flowSeq=-1,flowChain=Promise.resolve();
 const online=typeof refreshBody==='function';
 /* A new local game is a new state object: drop everything from the old one. */
 function adopt(){if(!online&&state!==localGame){localGame=state;snap=null;queue=[];current=null;cardTransit=null;notes=[]}}
@@ -228,7 +228,7 @@ const who=i=>tokenForPlayer(state.players[i])+' '+state.players[i].name;
 const mine=()=>state.self===state.turn;
 function hold(prev){presentationBusy=true;presentationPlayerIndex=null;presentationSnapshot={players:prev.players.map(p=>({cash:p.cash,pos:p.pos})),parkingPot:prev.parkingPot||0,logLength:(prev.log||[]).length}}
 function release(){cardTransit=null;finishArrivalPresentation()}
-function step(icon,title,text,label,extra){queue.push(Object.assign({icon,title,text,buttons:[{label}],auto:online&&mover!==state.self},extra))}
+function step(icon,title,text,label,extra){queue.push(Object.assign({icon,title,text,buttons:[{label}],flow:true,i:queue.length},extra))}
 function msg(icon,title,text){notes.push(icon+' '+title+': '+text)}
 function walk(player,from,to,steps){return async()=>{movementBusy=true;presentationPlayerIndex=player;$('board').classList.add('movement-active');render();
   try{await fxWalk(from,to,player,steps)}finally{movementBusy=false;presentationPlayerIndex=null;$('board').classList.remove('movement-active');cardTransit={player,landing:to};render()}}}
@@ -298,8 +298,11 @@ function diff(a,b){
 function ask(){
   if(!state||!state.started)return null;
   if(state.winner)return snap.shownWinner?null:{icon:'🏆',title:'Νικητής: '+state.winner,text:'Συγχαρητήρια!',buttons:[{label:'Κλείσιμο',run:()=>{snap.shownWinner=true}}]};
-  if(!mine())return null;
-  const p=state.players[state.turn];
+  const p=state.players[state.turn];if(!p)return null;
+  if(!mine()){const q=askFor(p);return q&&Object.assign(q,{key:(q.key||'wait')+':watch',watch:p,buttons:q.buttons.map(b=>({label:b.label,off:true}))})}
+  return askFor(p);
+}
+function askFor(p){
   if(state.pending!==null){const i=state.pending,price=state.prices[i],rent=DEED_RENTS[i];
     return {key:'purchase:'+i,deed:i,icon:'🏠',title:state.names[i],text:'Τιμή '+price+'€ · Μετρητά '+p.cash+'€'+(rent?' · Ενοίκιο '+rent[0]+'€':''),buttons:[
       {label:'Αγορά '+price+'€',off:p.cash<price,run:()=>perform('buy')},{label:'🔨 Δημοπρασία',run:()=>perform('auction')},{label:'Δεν αγοράζω',run:()=>perform('skip')}]}}
@@ -373,42 +376,99 @@ function open(step){
   showModal(step.key||'flow-step','' +step.icon,'ΜΕΛΙΝΟΠΟΛΗ',step.title,body=>{
     if(step.dice){const s=addText(body,'div','','dice-stage');s.append(diceCube(step.dice[0]),diceCube(step.dice[1]))}
     if(step.money)moneyCard(body,step.money);else if(step.icon==='❔'||step.icon==='📦')funCard(body,step);else addText(body,'p',step.text);
+    const w=waitingFor(step);if(w){const t=addText(body,'div','⏳ Περιμένουμε τον/την '+w.name+'…','wait-note')}
     if(step.deed!==undefined)deed(body,step.deed);
     if(step.notes&&step.notes.length){const box=addText(body,'div','','history-modal-list');step.notes.forEach(t=>addText(box,'div',t,'history-line'))}
   },step.buttons.map((c,n)=>({label:c.label,primary:n===0,onClick:async()=>{
-    if(busy)return;busy=true;current=null;closeModal();
-    try{if(step.after)await step.after();if(c.run)await c.run()}finally{busy=false;next()}
+    if(busy||waitingFor(step))return;busy=true;current=null;closeModal();
+    try{
+      if(step.flow){/* tell the table we moved on; everyone else follows this shared cursor */
+        idx=Math.max(idx,step.i+1);postStep(idx);if(step.after)await step.after()}
+      else{if(step.after)await step.after();if(c.run)await c.run()}
+    }finally{busy=false;next()}
   }})));
   const el=$('modalBackdrop').querySelector('.modal'),icon=''+step.icon;
   el.dataset.kind=step.deed!==undefined?'deed':step.dice?'dice':icon==='❔'?'chance':icon==='📦'?'chest':icon==='🏆'?'win':step.title.includes('φυλακή')?'jail':'turn';
   if(step.deed!==undefined){const g=(state.groups||sampleGroups)[step.deed];el.style.setProperty('--accent',g!==undefined?palette[g]:'#8fb3c4')}else el.style.removeProperty('--accent');
-  [...$('modalActions').children].forEach((el,n)=>el.disabled=!!step.buttons[n].off);
+  const lockedOut=!!waitingFor(step);
+  [...$('modalActions').children].forEach((el,n)=>{el.disabled=lockedOut||!!step.buttons[n].off;if(lockedOut)el.title='Δεν είναι η σειρά σου'});
+  el.classList.toggle('watching',lockedOut);
   funFX(step);
-  if(step.auto){const go=()=>{if(current!==step)return;const btn=$('modalActions').children[0];
-      if(btn&&$('modalTitle').textContent===step.title)btn.click();else setTimeout(go,1500)};
-    setTimeout(go,step.dice?2200:4500)}
+  if(step.flow&&!lockedOut){const ms=autoDelay(step);
+    const bar=addText($('modalBody'),'div','','autobar');bar.append(document.createElement('i'));bar.firstChild.style.animationDuration=ms+'ms';
+    const sq=flowSeq;setTimeout(()=>{if(current!==step||flowSeq!==sq||busy)return;const b=$('modalActions').children[0];if(b&&!b.disabled)b.click()},ms)}
+  /* safety net only: if the player who acted has vanished, the server lets anyone move the table on after a long silence */
+  if(lockedOut&&step.flow){const sq=flowSeq;setTimeout(()=>{if(current===step&&flowSeq===sq)postStep(step.i+1)},FLOW_STALE+2000)}
   fxSpeak(step.deed!==undefined?step.title:step.title+'. '+step.text);
 }
+const FLOW_STALE=60000;
+/* readable but brisk: the player who acted is moved along automatically (button = skip ahead), everyone else follows the shared cursor */
+function autoDelay(step){
+  if(step.dice)return 1700;
+  if(step.money)return 1500+Math.min(3,step.money.rows.length)*500;
+  if(step.icon==='❔'||step.icon==='📦')return 4200;
+  if(step.notes&&step.notes.length)return 1800+step.notes.length*700;
+  return 2200;
+}
+/* who must act on this window? flow steps belong to the player who just acted, decisions to the player on turn */
+function flowActor(){return state&&state.prev?state.prev.turn:-1}
+function waitingFor(step){
+  if(!online||!state||state.self<0)return null;
+  const actor=step.flow?state.players[flowActor()]:step.watch;
+  return actor&&actor.id!==state.players[state.self].id?actor:null;
+}
+/* board buttons: only the player on turn, and only once everyone has seen the previous messages */
+function updateButtons(){
+  if(!online||!state||!state.started||state.self<0)return;
+  const me=state.players[state.self],mineNow=state.self===state.turn&&!state.winner&&!flowPending();
+  for(const t of ['roll','buy','auction','bail','end']){const b=$(t);if(!b)continue;let d=!mineNow;
+    if(t==='roll')d||=(state.rolled&&!state.extra)||state.pending!==null;
+    if(t==='buy'||t==='auction')d||=state.pending===null;
+    if(t==='buy'&&state.pending!==null)d||=me.cash<state.prices[state.pending];
+    if(t==='bail')d||=state.rolled||!me.jail;
+    if(t==='end')d||=!state.rolled||state.extra||state.pending!==null;
+    b.disabled=!!d}
+}
+function postStep(n){if(!online)return;api({type:'step',seq:state.seq,n}).catch(()=>{})}
+/* while earlier messages are still being shown, nobody (not even the next player) may use the board buttons */
+function flowPending(){return !!(online&&state&&state.started&&!state.winner&&(current&&current.flow||idx<queue.length||busy))}
 function next(){
+  updateButtons();
   if(busy||current)return updateResumeAction();
-  if(queue.length)return open(queue.shift());
+  if(idx<queue.length)return open(queue[idx]);
   if(presentationBusy)release();
   let q=snap&&ask();
-  if(!q&&notes.length)q={icon:'📋',title:'Τι έγινε',auto:online,text:'',buttons:[{label:'Εντάξει'}]};
-  if(q){q.notes=notes;notes=[];open(q)}
+  if(q){q.notes=[];open(q)}
+  else{updateButtons();updateResumeAction()}
+}
+/* followers: the shared cursor moved, so run the same animations the actor just ran, then show the same next message */
+async function catchUp(sq){
+  while(flowSeq===sq&&idx<Math.min(state.flowStep||0,queue.length)){
+    if(current){current=null;closeModal()}
+    const st=queue[idx++];busy=true;
+    try{if(st.after)await st.after()}catch{}finally{busy=false}
+  }
+  next();
 }
 function sync(){
   adopt();render();
-  if(!state||!state.started){snap=state?copy(state):null;notes=[];queue=[];current=null;return}
+  if(!state||!state.started){snap=state?copy(state):null;notes=[];queue=[];idx=0;flowSeq=-1;current=null;return}
   const now=copy(state);
-  if(snap&&snap.started){now.shownWinner=snap.shownWinner;
-    const before=queue.length;
-    if(JSON.stringify([snap.players,snap.turn,snap.owners,snap.pending,snap.buildings,snap.lastDice,snap.extra])!==JSON.stringify([now.players,now.turn,now.owners,now.pending,now.buildings,now.lastDice,now.extra])){
-      if(current&&current.buttons.some(c=>c.run)){notes=(current.notes||[]).concat(notes);current=null;closeModal()}
-      diff(snap,now);
-    }
+  if(snap&&snap.started)now.shownWinner=snap.shownWinner;
+  if(state.seq!==flowSeq){
+    /* a new action happened (or we just connected): rebuild the very same message list every player builds from the server's before/after */
+    flowSeq=state.seq;queue=[];notes=[];idx=0;
+    if(current){current=null;closeModal()}
+    if(state.prev){diff(state.prev,now);
+      if(notes.length)queue.push({icon:'📋',title:'Τι έγινε',text:'',buttons:[{label:'Εντάξει'}],flow:true,i:queue.length,notes:notes.slice()});
+      notes=[];money={in:[],out:[]}}
+    idx=Math.min(state.flowStep||0,queue.length);/* reconnecting mid-sequence: skip what the table already saw */
+    snap=now;next();
+    render();return;
   }
-  snap=now;next();
+  snap=now;
+  if(idx<Math.min(state.flowStep||0,queue.length)){flowChain=flowChain.then(()=>catchUp(flowSeq));return}
+  next();
 }
 
 if(typeof refreshBody==='function')refreshBody=async function(){const res=await fetch('/state?code='+encodeURIComponent(room)+'&token='+encodeURIComponent(token));if(!res.ok)throw Error('Η συνεδρία δεν είναι διαθέσιμη');state=await res.json();sync()};
@@ -420,8 +480,16 @@ if('speechSynthesis'in window){const say=speechSynthesis.speak.bind(speechSynthe
 announceTurnIfChanged=function(){setTimeout(()=>{if(!state||!state.started||busy||!$('modalBackdrop').classList.contains('hide'))return;adopt();if(!snap||!snap.started)snap=copy(state);if(current)open(current);else next()},0)};
 showPurchase=showRollAgain=showTurnDirect=resumeGame=function(){if(busy)return;if(current)open(current);else next()};
 showMoneyTransfer=function(){};
+/* safety net for a dropped live connection (phone sleep, wifi switch): quietly re-sync if the table moved on without us */
+setInterval(async()=>{try{if(!room||!token||!state)return;const r=await fetch('/state?code='+encodeURIComponent(room)+'&token='+encodeURIComponent(token));if(!r.ok)return;const n=await r.json();
+  if(n.seq!==state.seq||n.flowStep!==state.flowStep||n.started!==state.started||n.players.length!==state.players.length)refresh().catch(()=>{})}catch{}},4000);
+{const baseRender=render;render=function(){baseRender.apply(this,arguments);updateButtons();markMortgages()}}
+function markMortgages(){if(!state||!state.started)return;const tiles=$('board').querySelectorAll('.tile'),m=state.mortgages||{};tiles.forEach((t,i)=>t.classList.toggle('mortgaged',!!m[i]))}
+document.head.insertAdjacentHTML('beforeend',`<style>@keyframes autobar{from{transform:scaleX(1)}to{transform:scaleX(0)}}.autobar{height:5px;margin:12px 4px 0;border-radius:4px;background:#ffffff1f;overflow:hidden}.autobar i{display:block;height:100%;background:linear-gradient(90deg,#ffd66e,#4ade80);transform-origin:left;animation:autobar linear forwards}
+.tile.mortgaged{filter:grayscale(.9) brightness(.7)}.tile.mortgaged::after{content:'ΥΠΟΘΗΚΗ';position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-24deg);padding:1px 5px;font:900 9px/1.2 system-ui,sans-serif;letter-spacing:.06em;color:#fff;background:#b3261e;border:1px solid #fff;border-radius:4px;z-index:6;pointer-events:none}
+.wait-note{margin:10px 0 2px;padding:8px 12px;border-radius:12px;background:#ffffff14;border:1px dashed #e7c06a99;font-weight:700;text-align:center}#modalBackdrop .modal.watching #modalActions button:disabled{opacity:.4;cursor:not-allowed}</style>`);
 dismissModal=function(){closeModal()};
-updateResumeAction=function(){const b=$('resumeAction');if(!b)return;b.classList.toggle('hide',busy||!(current||queue.length)||!$('modalBackdrop').classList.contains('hide'));b.textContent='▶ Συνέχεια'};
+updateResumeAction=function(){const b=$('resumeAction');if(!b)return;b.classList.toggle('hide',busy||!(current||idx<queue.length||(snap&&ask()))||!$('modalBackdrop').classList.contains('hide'));b.textContent='▶ Συνέχεια'};
 window.pendingMoneyFX={go:0,card:0};
 $('modalCloseX').onclick=dismissModal;$('resumeAction').onclick=resumeGame;
 })();
