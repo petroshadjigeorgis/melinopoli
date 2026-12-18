@@ -140,7 +140,7 @@ async function perform(type){try{modalDismissedByPlayer=false;closeModal();const
  window.pendingCardReveal=drawn?{kind:state.lastCard.kind,text:state.lastCard.text}:null;
  cardTransit=drawn?{player:movingPlayer,landing,destination:nextPosition,sequence:state.lastCard.sequence}:null;
  window.pendingBoardWalk={from:previousPosition,to:drawn?landing:nextPosition,player:movingPlayer,steps:drawn?diceSum:nextPosition===10&&state.players[movingPlayer].jail?0:diceSum};window.pendingArrivalAnnouncement=nextPosition===10&&state.players[movingPlayer].jail?'Πήγαινε στη φυλακή!':null}if(type==='buy')fxEvent('buy','Αγορά ολοκληρώθηκε!');if(type==='auction')fxEvent('cash','Δημοπρασία ολοκληρώθηκε!');if(type==='start')fxEvent('start','Το παιχνίδι ξεκινάει!');if(type==='roll'&&state?.lastDice){let [a,b]=state.lastDice;showModal('dice','🎲','ΡΙΨΗ ΖΑΡΙΩΝ','Τα ζάρια μίλησαν!',body=>{let dice=addText(body,'div','','dice');addText(dice,'div',['⚀','⚁','⚂','⚃','⚄','⚅'][a-1],'die');addText(dice,'div',['⚀','⚁','⚂','⚃','⚄','⚅'][b-1],'die');addText(body,'p','Σύνολο: '+(a+b)+(a===b?' · Διπλές!':''))},[])}}catch(e){if(type==='roll')awaitingDiceResolution=false;toast(e.message)}}
-async function enter(type){try{try{localStorage.setItem('melinoName',$('name').value.trim());localStorage.setItem('melinoCode',$('code').value.trim())}catch{}let a=await api({type,name:$('name').value,tokenChoice:chosenToken,code:type==='join'?$('code').value.trim().toUpperCase():undefined});room=a.code;token=a.token;sessionStorage.setItem('hellasMonopoly',JSON.stringify({room,token}));connect();showModal('welcome','🏛️','ONLINE ROOM','Καλώς ήρθες!',body=>{detail(body,'Κωδικός δωματίου',room);addText(body,'p','Στείλε τον κωδικό στους φίλους σου για να μπουν στο ίδιο παιχνίδι.')},[{label:'Συνέχεια',primary:true,onClick:closeModal}])}catch(e){toast(e.message)}}
+async function enter(type){try{try{localStorage.setItem('melinoName',$('name').value.trim())}catch{}let a=await api({type,name:$('name').value,tokenChoice:chosenToken,code:type==='join'?$('code').value.trim().toUpperCase():undefined});room=a.code;token=a.token;sessionStorage.setItem('hellasMonopoly',JSON.stringify({room,token}));connect();showModal('welcome','🏛️','ONLINE ROOM','Καλώς ήρθες!',body=>{detail(body,'Κωδικός δωματίου',room);addText(body,'p','Στείλε τον κωδικό στους φίλους σου για να μπουν στο ίδιο παιχνίδι.')},[{label:'Συνέχεια',primary:true,onClick:closeModal}])}catch(e){toast(e.message)}}
 $('create').onclick=()=>enter('create');$('join').onclick=()=>enter('join');$('start').onclick=()=>confirmAction('start');$('roll').onclick=()=>perform('roll');$('buy').onclick=showPurchase;$('auction').onclick=()=>confirmAction('auction');$('bail').onclick=()=>confirmAction('bail');$('end').onclick=()=>confirmAction('end');document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('modalBackdrop').classList.contains('hide'))dismissModal()});board();try{const saved=JSON.parse(sessionStorage.getItem('hellasMonopoly')||'null');if(saved){room=saved.room;token=saved.token;connect()}}catch{}
 </script><script>
 // Self-contained Web Audio effects and optional Greek speech. No external assets required.
@@ -613,8 +613,9 @@ addEventListener('resize',()=>{x=y=0;place()});
 @media(prefers-reduced-motion:reduce){.mrow{animation:none}}
 </style><script>
 /* remember the last name and room code entered on this device */
-try{const n=localStorage.getItem('melinoName'),c=localStorage.getItem('melinoCode'),ni=document.getElementById('name'),ci=document.getElementById('code');
+try{const n=localStorage.getItem('melinoName'),c='',ni=document.getElementById('name'),ci=document.getElementById('code');
 if(n&&ni&&!ni.value)ni.value=n;if(c&&ci&&!ci.value)ci.value=c;
 ni&&ni.addEventListener('input',()=>{try{localStorage.setItem('melinoName',ni.value.trim())}catch{}});
-ci&&ci.addEventListener('input',()=>{try{localStorage.setItem('melinoCode',ci.value.trim())}catch{}})}catch{}
+try{localStorage.removeItem('melinoCode')}catch{}
+ci&&ci.addEventListener('input',()=>{ci.value=ci.value.replace(/\D/g,'').slice(0,2)});ci&&ci.addEventListener('focus',()=>ci.select())}catch{}
 </script></body></html>
