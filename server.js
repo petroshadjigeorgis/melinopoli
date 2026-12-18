@@ -8,6 +8,7 @@ const deedRents={"1":[2,10,30,90,160,250],"3":[4,20,60,180,320,450],"6":[6,30,90
 const MELINO_CARDS={"chance":[["Προχώρησε στην Αφετηρία. Είσπραξε 200€.","go"],["Προχώρησε στο Ηράκλειο. Αν περάσεις από την Αφετηρία, εισπράττεις 200€.","move",24],["Προχώρησε στην Αθήνα.","move",39],["Προχώρησε στον Βόλο. Αν περάσεις από την Αφετηρία, εισπράττεις 200€.","move",11],["Προχώρησε στον πλησιέστερο Σταθμό. Αν ανήκει σε άλλον, πλήρωσε διπλό ενοίκιο.","rail"],["Προχώρησε στην πλησιέστερη εταιρεία κοινής ωφέλειας. Αν ανήκει σε άλλον, ρίξε δύο ζάρια και πλήρωσε 10 φορές το άθροισμά τους.","utility"],["Η Τράπεζα σου πληρώνει μέρισμα 50€.","cash",50],["Κάρτα δωρεάν αποφυλάκισης. Κράτησέ την μέχρι να τη χρησιμοποιήσεις.","free"],["Πήγαινε τρεις θέσεις πίσω.","back",3],["Πήγαινε απευθείας στη Φυλακή. Δεν περνάς από την Αφετηρία.","jail"],["Γενικές επισκευές: πλήρωσε 25€ ανά σπίτι και 100€ ανά ξενοδοχείο.","repairs",25,100],["Πρόστιμο υπερβολικής ταχύτητας: 15€.","cash",-15],["Ταξίδεψε στον Σταθμό Αθήνας. Αν περάσεις από την Αφετηρία, εισπράττεις 200€.","move",5],["Εκλέχθηκες πρόεδρος του Διοικητικού Συμβουλίου. Πλήρωσε 50€ σε κάθε άλλον παίκτη.","chair",50],["Το δάνειο κατασκευής σου έληξε. Είσπραξε 150€.","cash",150]],"chest":[["Προχώρησε στην Αφετηρία. Είσπραξε 200€.","go"],["Τραπεζικό λάθος υπέρ σου. Είσπραξε 200€.","cash",200],["Αμοιβή γιατρού. Πλήρωσε 50€.","cash",-50],["Κέρδος από πώληση μετοχών. Είσπραξε 50€.","cash",50],["Κάρτα δωρεάν αποφυλάκισης. Κράτησέ την μέχρι να τη χρησιμοποιήσεις.","free"],["Πήγαινε απευθείας στη Φυλακή. Δεν περνάς από την Αφετηρία.","jail"],["Το ταμείο διακοπών σου έληξε. Είσπραξε 100€.","cash",100],["Επιστροφή φόρου εισοδήματος. Είσπραξε 20€.","cash",20],["Έχεις γενέθλια! Είσπραξε 10€ από κάθε άλλον παίκτη.","birthday",10],["Λήξη ασφάλειας ζωής. Είσπραξε 100€.","cash",100],["Έξοδα νοσοκομείου. Πλήρωσε 100€.","cash",-100],["Σχολικά έξοδα. Πλήρωσε 50€.","cash",-50],["Αμοιβή συμβουλευτικών υπηρεσιών. Είσπραξε 25€.","cash",25],["Επισκευές δρόμων: πλήρωσε 40€ ανά σπίτι και 115€ ανά ξενοδοχείο.","repairs",40,115],["Κέρδισες δεύτερο βραβείο σε διαγωνισμό ομορφιάς. Είσπραξε 10€.","cash",10],["Κληρονομιά! Είσπραξε 100€.","cash",100]]};
 const TOKENS=['dog','car','hat','ship'],CHEST_SQ=[2,17,33],CHANCE_SQ=[7,22,36];
 const FLOW_STALE_MS=60000,ROOM_TTL_MS=12*3600*1000;
+const ROOMS_FILE=process.env.ROOMS_FILE||path.join(__dirname,'.rooms-store.json');
 
 /* ---------- helpers ---------- */
 function send(res,status,obj){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(obj))}
@@ -16,10 +17,31 @@ function randomCode(){if(rooms.size>=100)err('Δεν υπάρχουν διαθέ
 function token(){return crypto.randomBytes(20).toString('hex')}
 function err(s){throw Error(s)}
 function shuffled(n){const a=Array.from({length:n},(_,i)=>i);for(let i=n-1;i>0;i--){const j=crypto.randomInt(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
+function roomSnapshot(r){const {clients,...rest}=r;return rest}
+function saveRooms(){
+  try{
+    const tmp=ROOMS_FILE+'.tmp';
+    fs.writeFileSync(tmp,JSON.stringify([...rooms.values()].map(roomSnapshot)));
+    try{fs.renameSync(tmp,ROOMS_FILE)}catch{fs.copyFileSync(tmp,ROOMS_FILE);try{fs.unlinkSync(tmp)}catch{}}
+  }catch(e){console.error('Could not save rooms',e.message)}
+}
+function loadRooms(){
+  try{
+    const list=JSON.parse(fs.readFileSync(ROOMS_FILE,'utf8'));
+    if(!Array.isArray(list))return;
+    for(const r of list){
+      if(!r||!r.code)continue;
+      r.clients=new Set();
+      r.players=Array.isArray(r.players)?r.players:[];
+      rooms.set(String(r.code),r);
+    }
+  }catch{}
+}
 function notify(r,text){
   r.touched=Date.now();
   if(text){r.log.push(text);if(r.log.length>60)r.log.shift()}
   for(const res of [...r.clients])try{res.write('data: update\n\n')}catch{r.clients.delete(res)}
+  saveRooms();
 }
 const publicPlayer=({id,name,pos,cash,alive,jail,tokenChoice,heldCards})=>({id,name,pos,cash,alive,jail,tokenChoice,heldCards:[...(heldCards||[])]});
 /* what every client may see; also the "before" picture the clients diff against to build identical message sequences */
@@ -209,7 +231,7 @@ const server=http.createServer(async(req,res)=>{
   try{
     let body='';for await(const chunk of req){body+=chunk;if(body.length>10000)err('Πολύ μεγάλο αίτημα')}
     const a=JSON.parse(body);let r;
-    if(a.type==='create'){r=newRoom();rooms.set(r.code,r);a.type='join';a.code=r.code}
+    if(a.type==='create'){r=newRoom();rooms.set(r.code,r);saveRooms();a.type='join';a.code=r.code}
     if(a.type==='join'){
       r=r||rooms.get(roomCode(a.code));
       if(!r)err('Ο κωδικός δεν βρέθηκε');
@@ -243,7 +265,10 @@ const server=http.createServer(async(req,res)=>{
     return send(res,200,{ok:true});
   }catch(e){return send(res,400,{error:e.message})}
 });
-setInterval(()=>{const now=Date.now();for(const [c,r] of rooms){
-  if(now-(r.touched||0)>ROOM_TTL_MS){for(const res of r.clients)try{res.end()}catch{}rooms.delete(c);continue}
-  for(const res of [...r.clients])try{res.write(': ping\n\n')}catch{r.clients.delete(res)}}},20000).unref();
+setInterval(()=>{const now=Date.now();let removed=false;for(const [c,r] of rooms){
+  if(now-(r.touched||0)>ROOM_TTL_MS){for(const res of r.clients)try{res.end()}catch{}rooms.delete(c);removed=true;continue}
+  for(const res of [...r.clients])try{res.write(': ping\n\n')}catch{r.clients.delete(res)}}
+  if(removed)saveRooms()},20000).unref();
+loadRooms();
+for(const sig of ['SIGINT','SIGTERM'])process.on(sig,()=>{saveRooms();process.exit(0)});
 server.listen(PORT,'0.0.0.0',()=>console.log('Hellas Monopoly PRO running at http://localhost:'+PORT));
