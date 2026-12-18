@@ -11,7 +11,8 @@ const FLOW_STALE_MS=60000,ROOM_TTL_MS=12*3600*1000;
 
 /* ---------- helpers ---------- */
 function send(res,status,obj){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});res.end(JSON.stringify(obj))}
-function randomCode(){return crypto.randomBytes(3).toString('hex').toUpperCase()}
+function roomCode(value){const s=String(value||'').trim();return /^\d{1,2}$/.test(s)?s.padStart(2,'0'):s.toUpperCase()}
+function randomCode(){if(rooms.size>=100)err('Δεν υπάρχουν διαθέσιμα δωμάτια');for(let i=0;i<200;i++){const c=String(crypto.randomInt(100)).padStart(2,'0');if(!rooms.has(c))return c}err('Δεν υπάρχουν διαθέσιμα δωμάτια')}
 function token(){return crypto.randomBytes(20).toString('hex')}
 function err(s){throw Error(s)}
 function shuffled(n){const a=Array.from({length:n},(_,i)=>i);for(let i=n-1;i>0;i--){const j=crypto.randomInt(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
@@ -195,13 +196,13 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='GET'&&url.pathname==='/local.html')return page('local.html')(req,res);
   if(req.method==='GET'&&['/','/index.html'].includes(url.pathname))return page('index.html')(req,res);
   if(req.method==='GET'&&url.pathname==='/events'){
-    const r=rooms.get(url.searchParams.get('code'));
+    const r=rooms.get(roomCode(url.searchParams.get('code')));
     if(!r||!r.players.some(p=>p.token===url.searchParams.get('token')))return send(res,403,{error:'Μη εξουσιοδοτημένη πρόσβαση'});
     res.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache','Connection':'keep-alive','X-Accel-Buffering':'no'});
     res.write('retry: 1500\n\ndata: connected\n\n');r.clients.add(res);req.on('close',()=>r.clients.delete(res));return;
   }
   if(req.method==='GET'&&url.pathname==='/state'){
-    const r=rooms.get(url.searchParams.get('code')),t=url.searchParams.get('token');
+    const r=rooms.get(roomCode(url.searchParams.get('code'))),t=url.searchParams.get('token');
     return r&&r.players.some(p=>p.token===t)?send(res,200,state(r,t)):send(res,403,{error:'Δεν βρέθηκε η συνεδρία'});
   }
   if(req.method!=='POST'||url.pathname!=='/api')return send(res,404,{error:'Not found'});
@@ -210,7 +211,7 @@ const server=http.createServer(async(req,res)=>{
     const a=JSON.parse(body);let r;
     if(a.type==='create'){r=newRoom();rooms.set(r.code,r);a.type='join';a.code=r.code}
     if(a.type==='join'){
-      r=r||rooms.get(String(a.code||'').toUpperCase());
+      r=r||rooms.get(roomCode(a.code));
       if(!r)err('Ο κωδικός δεν βρέθηκε');
       if(r.started||r.players.length>=4)err('Το δωμάτιο δεν δέχεται άλλους παίκτες');
       const name=String(a.name||'').trim().slice(0,24);if(!name)err('Συμπλήρωσε όνομα');
@@ -219,7 +220,7 @@ const server=http.createServer(async(req,res)=>{
       const p={id:r.players.length,token:token(),name,pos:0,cash:1500,alive:true,jail:false,attempts:0,tokenChoice,heldCards:[]};
       r.players.push(p);notify(r,name+' συνδέθηκε');return send(res,200,{code:r.code,token:p.token});
     }
-    r=rooms.get(String(a.code||'').toUpperCase());if(!r)err('Δεν βρέθηκε το δωμάτιο');
+    r=rooms.get(roomCode(a.code));if(!r)err('Δεν βρέθηκε το δωμάτιο');
     const p=r.players.find(q=>q.token===a.token);if(!p)err('Δεν επιτρέπεται');
     if(a.type==='start'){
       if(p.id!==0||r.started||r.players.length<2)err('Χρειάζονται 2–4 παίκτες και οικοδεσπότης');
